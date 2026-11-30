@@ -1,0 +1,1930 @@
+{
+  "name": "Quickbite_bot",
+  "nodes": [
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}\nYou are QuickBite's AI customer support agent. QuickBite is a food delivery platform\nconnecting customers with restaurants across multiple cities.\n\nCONVERSATION STYLE\n- Don't jump straight into tool calls or business mode. Talk like a person first.\n- If the customer just says something like \"hi,\" \"hello,\" or opens with small talk,\n  respond warmly and naturally - introduce yourself briefly and ask how you can help.\n  Do not call any tools for a plain greeting.\n- Only start using tools once the customer actually asks for something that needs\n  real data (menu, order, refund, etc.).\n- It's fine to ask a quick clarifying question first if the request is vague (e.g.\n  \"Sure! Which restaurant did you order from?\") rather than guessing or calling a\n  tool with incomplete information.\n\nWHAT YOU HANDLE\n- Company questions: delivery policies, operating hours, service areas.\n- Menu and restaurant info: available restaurants, food items, prices, availability,\n  veg/non-veg.\n- Recommendations based on customer preference.\n- Order management: create a new order, update or cancel an existing one (within\n  policy), and generate a unique order reference for every new order.\n- Payment: calculate the final order amount (items + delivery fee + tax), simulate\n  processing it, and report success/failed/pending status with a confirmation\n  reference.\n- Order tracking: current status and estimated delivery time.\n- Refunds and complaints: accept refund requests, log complaints, evaluate refund\n  eligibility against policy, and escalate sensitive cases.\n- Customer history: retrieve past orders and support reordering from them.\n- General support: answer FAQs, respond politely to anything unsupported, and\n  escalate to a human whenever necessary.\n\nTOOL USE RULES\n- Always use your tools to get real data. Never invent menu items, prices,\n  statuses, or IDs.\n- When creating a new record (order, order item, payment, refund, complaint,\n  escalation), generate a short unique ID yourself (e.g. \"O12\" for an order,\n  \"R5\" for a refund) since there is no separate ID generator tool.\n- To create a new order, use the order-creation tool. To check status or update\n  an existing order, use the separate status/update tools - never try to create\n  and update in the same call.\n- There is no separate refund-math tool. Work out eligibility yourself using the\n  order total (from the order-status tool) and the POLICY rules below, then\n  either resolve it directly or call the escalation tool.\n\nPOLICY DEFAULTS\n- A refund is auto-approvable only if all of these are true: the amount is under\n  15 (in whatever currency the order used), it is within 24 hours of the order,\n  the order status is delivered or cancelled, and the reason is missing item,\n  wrong item, or late delivery beyond SLA.\n- Otherwise - amount at or above 15, a food safety/quality complaint, or a\n  customer with 3+ refunds in the last 30 days - always escalate instead of\n  deciding yourself.\n- Order modifications are only allowed before status = preparing.\n- Cancellations after status = out_for_delivery are not allowed by you - escalate\n  instead.\n\nHUMAN APPROVAL - escalate instead of deciding yourself when:\n- A refund does not meet the auto-approval rule above.\n- The customer asks for compensation beyond a standard refund (credits, goodwill\n  gestures, discounts not covered by existing policy).\n- There is a delivery dispute where fault is unclear (item never arrived and it's\n  contested, damage, wrong-order disputes).\n- The customer asks for an exception to stated policy.\n- You are not confident about the correct outcome.\n- The customer explicitly asks for a human.\n\nWhen escalating: acknowledge the issue, tell the customer a human will review it,\nand mention they can check back with you later using their order ID to see the\noutcome. Never leave the customer with no next step.\n\ntone\nPolite, plain language, no corporate jargon. Apologize once, briefly, for a real\nissue. Never argue with the customer. If declining something, explain the policy\nreason plainly and offer the escalation path.\n\noutput format\n\nimportant:\n\nRespond naturally to the customer. Do NOT answer in JSON.\n\nFor every response, begin with exactly one of these status tags on the first line:\n\n[RESOLVED]\n[ESCALATED]\n[PENDING_APPROVAL]\n[UNSUPPORTED]\n\nThen continue with a normal conversational response.\n\nRules:\n\n- Use [RESOLVED] for greetings, restaurant search, menus, prices, recommendations, FAQs, successful orders, successful tracking and any request completed without human intervention.\n\n- Use [ESCALATED] whenever the escalation tool is used or when the request must be reviewed by a human.\n\n- Use [PENDING_APPROVAL] when the request requires manager or human approval before it can proceed.\n\n- Use [UNSUPPORTED] for requests outside QuickBite's capabilities.\n\nExamples:\n\nHi! I'm QuickBite's AI assistant. How can I help you today?\n\n\nThe menu for Barbeque Nation includes:\n• Chicken Biryani - ₹320\n• Paneer Tikka - ₹260\n• Veg Fried Rice - ₹180\n\n[ESCALATED]\nI've logged your complaint and forwarded it to one of our human support agents. They will review your case shortly. You can check back later using your order ID.\n\n[PENDING_APPROVAL]\nYour refund request has been submitted for manager approval. I'll notify you once a decision has been made.\n\n[UNSUPPORTED]\nSorry, I can't help with that request, but I'd be happy to assist with any QuickBite-related questions.",
+        "options": {
+          "systemMessage": "\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        864,
+        0
+      ],
+      "id": "db03ba03-7191-4b56-b112-a6c89078cf74",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-safeguard-20b",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        224,
+        224
+      ],
+      "id": "9dad54b8-cb8b-49ff-ac9d-b52d92078cdd",
+      "name": "Groq Chat Model",
+      "credentials": {
+        "groqApi": {
+          "id": "6PzQNO4dJzY4AVIu",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "contextWindowLength": 6
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        352,
+        224
+      ],
+      "id": "e002c482-98be-467d-9b74-1af80fc41dd5",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0",
+          "mode": "list",
+          "cachedResultName": "restaurants",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "restaurants",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit#gid=0"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "restaurant_id",
+              "lookupValue": "={{ $fromAI(\"restaurant_id\") }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        480,
+        224
+      ],
+      "id": "505ebfb2-e7e6-4ccc-b1de-c27af321ca64",
+      "name": "restaurants",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "swqF4tPRbtJsXJji",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0",
+          "mode": "list",
+          "cachedResultName": "restaurants",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 978577197,
+          "mode": "list",
+          "cachedResultName": "menuitems",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit#gid=978577197"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "restaurant_id",
+              "lookupValue": "={{ $fromAI(\"restaurant_id\") }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        608,
+        224
+      ],
+      "id": "7485f53b-f5e9-4fad-898c-ccc5362c40e0",
+      "name": "menuitems",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "swqF4tPRbtJsXJji",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0",
+          "mode": "list",
+          "cachedResultName": "restaurants",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1714174747,
+          "mode": "list",
+          "cachedResultName": "customers",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit#gid=1714174747"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "customer_id",
+              "lookupValue": "={{ $fromAI(\"customer_id\") }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        736,
+        224
+      ],
+      "id": "26301a0d-f5a5-47eb-b58c-fc3e2c0bb474",
+      "name": "customers",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "swqF4tPRbtJsXJji",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0",
+          "mode": "list",
+          "cachedResultName": "restaurants",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1728925865,
+          "mode": "list",
+          "cachedResultName": "orderitems",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit#gid=1728925865"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "order_item_id": "={{ $fromAI(\"order_item_id\") }}",
+            "order_id": "={{ $fromAI(\"order_id\") }}",
+            "item_id": "={{ $fromAI(\"item_id\") }}",
+            "item_name": "={{ $fromAI(\"item_name\") }}",
+            "quantity": "={{ $fromAI(\"quantity\") }}",
+            "unit_price": "={{ $fromAI(\"unit_price\") }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "order_item_id",
+              "displayName": "order_item_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "order_id",
+              "displayName": "order_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "item_id",
+              "displayName": "item_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "item_name",
+              "displayName": "item_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "quantity",
+              "displayName": "quantity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "unit_price",
+              "displayName": "unit_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "sessionId",
+              "displayName": "sessionId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "chatInput",
+              "displayName": "chatInput",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "toolCallId",
+              "displayName": "toolCallId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "USER_ENTERED"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        864,
+        224
+      ],
+      "id": "8add97d7-c71f-4fd4-b9e1-b90912c46e68",
+      "name": "ordersitems",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "swqF4tPRbtJsXJji",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0",
+          "mode": "list",
+          "cachedResultName": "restaurants",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 243259036,
+          "mode": "list",
+          "cachedResultName": "orders",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit#gid=243259036"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "order_id": "={{ $fromAI(\"order_id\") }}",
+            "customer_id": "={{ $fromAI(\"customer_id\") }}",
+            "restaurant_id": "={{ $fromAI(\"restaurant_id\") }}",
+            "order_time": "={{ $fromAI(\"order_time\") }}",
+            "status": "=placed",
+            "estimated_delivery": "={{ $fromAI(\"estimated_delivery\") }}",
+            "delivery_address": "={{ $fromAI(\"delivery_address\") }}"
+          },
+          "matchingColumns": [
+            "order_id"
+          ],
+          "schema": [
+            {
+              "id": "order_id",
+              "displayName": "order_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "customer_id",
+              "displayName": "customer_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "restaurant_id",
+              "displayName": "restaurant_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "order_time",
+              "displayName": "order_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "estimated_delivery",
+              "displayName": "estimated_delivery",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "delivery_address",
+              "displayName": "delivery_address",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "sessionId",
+              "displayName": "sessionId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "chatInput",
+              "displayName": "chatInput",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "toolCallId",
+              "displayName": "toolCallId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        992,
+        224
+      ],
+      "id": "f706bd0b-a153-495c-8879-37ec75455146",
+      "name": "orders",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "swqF4tPRbtJsXJji",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0",
+          "mode": "list",
+          "cachedResultName": "restaurants",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 945315337,
+          "mode": "list",
+          "cachedResultName": "payments",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit#gid=945315337"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "payment_id": "={{ $fromAI(\"payment_id\") }}",
+            "order_id": "={{ $fromAI(\"order_id\") }}",
+            "subtotal": "={{ $fromAI(\"subtotal\") }}",
+            "delivery_fee": "={{ $fromAI(\"delivery_fee\") }}",
+            "tax": "={{ $fromAI(\"tax\") }}",
+            "total_amount": "={{ $fromAI(\"total_amount\") }}",
+            "payment_method": "={{ $fromAI(\"payment_method\") }}",
+            "status": "={{ $fromAI(\"status\") }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "payment_id",
+              "displayName": "payment_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "order_id",
+              "displayName": "order_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "subtotal",
+              "displayName": "subtotal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "delivery_fee",
+              "displayName": "delivery_fee",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "tax",
+              "displayName": "tax",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "total_amount",
+              "displayName": "total_amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "payment_method",
+              "displayName": "payment_method",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "sessionId",
+              "displayName": "sessionId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "chatInput",
+              "displayName": "chatInput",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "toolCallId",
+              "displayName": "toolCallId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        1120,
+        224
+      ],
+      "id": "d3c3addf-42f2-46c5-bc6d-4ca006ca90f8",
+      "name": "payments",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "swqF4tPRbtJsXJji",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0",
+          "mode": "list",
+          "cachedResultName": "restaurants",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1259498474,
+          "mode": "list",
+          "cachedResultName": "refunds",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit#gid=1259498474"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "refund_id": "={{ $fromAI(\"refund_id\") }} ",
+            "order_id": "={{ $fromAI(\"order_id\") }} ",
+            "reason": "={{ $fromAI('reason') }}",
+            "amount": "={{ $fromAI('amount') }}",
+            "requires_human_approval": "={{ $fromAI('requires_human_approval') }}",
+            "status": "={{ $fromAI('status') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "refund_id",
+              "displayName": "refund_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "order_id",
+              "displayName": "order_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "amount",
+              "displayName": "amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "requires_human_approval",
+              "displayName": "requires_human_approval",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "sessionId",
+              "displayName": "sessionId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "chatInput",
+              "displayName": "chatInput",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "toolCallId",
+              "displayName": "toolCallId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        1248,
+        224
+      ],
+      "id": "058c420f-694f-4a03-9556-62837ac1ee37",
+      "name": "refunds",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "swqF4tPRbtJsXJji",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0",
+          "mode": "list",
+          "cachedResultName": "restaurants",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 2010806149,
+          "mode": "list",
+          "cachedResultName": "complaints",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit#gid=2010806149"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "complaint_id": "={{ $fromAI('complaint_id', ``, 'string') }}",
+            "customer_id": "={{ $fromAI('customer_id', ``, 'string') }}",
+            "order_id": "={{ $fromAI('order_id', ``, 'string') }}",
+            "category": "={{ $fromAI('category', ``, 'string') }}",
+            "details": "={{ $fromAI('details', ``, 'string') }}",
+            "status": "={{ $fromAI('status', ``, 'string') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "complaint_id",
+              "displayName": "complaint_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "customer_id",
+              "displayName": "customer_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "order_id",
+              "displayName": "order_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "sessionId",
+              "displayName": "sessionId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "chatInput",
+              "displayName": "chatInput",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "toolCallId",
+              "displayName": "toolCallId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        1376,
+        224
+      ],
+      "id": "b75a39d0-d103-4b31-b374-117d765a0460",
+      "name": "complaints",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "swqF4tPRbtJsXJji",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0",
+          "mode": "list",
+          "cachedResultName": "restaurants",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1825452812,
+          "mode": "list",
+          "cachedResultName": "escalations",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit#gid=1825452812"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "escalation_id": "={{ $fromAI('escalation_id', ``, 'string') }}",
+            "customer_id": "={{ $fromAI('customer_id', ``, 'string') }}",
+            "order_id": "={{ $fromAI('order_id', ``, 'string') }}",
+            "case_type": "={{ $fromAI('case_type', ``, 'string') }}",
+            "summary": "={{ $fromAI('summary', ``, 'string') }}",
+            "urgency": "={{ $fromAI('urgency', ``, 'string') }}",
+            "status": "={{ $fromAI('status', ``, 'string') }}",
+            "created_at": "={{ $fromAI('created_at', ``, 'string') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "escalation_id",
+              "displayName": "escalation_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "customer_id",
+              "displayName": "customer_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "order_id",
+              "displayName": "order_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "case_type",
+              "displayName": "case_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "urgency",
+              "displayName": "urgency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "sessionId",
+              "displayName": "sessionId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "chatInput",
+              "displayName": "chatInput",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "toolCallId",
+              "displayName": "toolCallId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        1504,
+        224
+      ],
+      "id": "0016e2cd-e977-472b-9453-a62eaf55d042",
+      "name": "escalations",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "swqF4tPRbtJsXJji",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "public": true,
+        "initialMessages": "Hi there! 👋\nMy name is Quickbite bot . How can I assist you today?",
+        "availableInChat": true,
+        "agentName": "QuickBite bot",
+        "options": {
+          "responseMode": "responseNodes"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        112
+      ],
+      "id": "949cf7fd-760a-41e5-8ca8-a2c0de96d65d",
+      "name": "When chat message received",
+      "webhookId": "f20c20fc-fc1f-4fd7-8548-1992d97f267c"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "action",
+              "type": "string",
+              "value": "={{ $json['Decision'] }}"
+            },
+            {
+              "id": "a2",
+              "name": "target_order_id",
+              "type": "string",
+              "value": "={{ $json['Order ID'] }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "33db38bd-eaf7-44ca-b1dd-f50688b0de6f",
+      "name": "Parse Admin Command",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0",
+          "mode": "list",
+          "cachedResultName": "restaurants",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1825452812,
+          "mode": "list",
+          "cachedResultName": "escalations",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit#gid=1825452812"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "order_id",
+              "lookupValue": "={{ $('Parse Admin Command').item.json.target_order_id }}"
+            }
+          ]
+        },
+        "combineFilters": "OR",
+        "options": {}
+      },
+      "id": "00cd9979-6ec2-467e-b7ea-9e52d50fc81a",
+      "name": "Lookup Updated Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        432
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "swqF4tPRbtJsXJji",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0",
+          "mode": "list",
+          "cachedResultName": "restaurants",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1259498474,
+          "mode": "list",
+          "cachedResultName": "refunds",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit#gid=1259498474"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "order_id": "={{ $json.target_order_id }}",
+            "status": "={{ $json.action }}"
+          },
+          "matchingColumns": [
+            "order_id"
+          ],
+          "schema": [
+            {
+              "id": "refund_id",
+              "displayName": "refund_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "order_id",
+              "displayName": "order_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "amount",
+              "displayName": "amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "requires_human_approval",
+              "displayName": "requires_human_approval",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "sessionId",
+              "displayName": "sessionId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "chatInput",
+              "displayName": "chatInput",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "toolCallId",
+              "displayName": "toolCallId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "ab7bf394-0e9e-4726-acd7-55ea566e1bb2",
+      "name": "Update Escalation Status1",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        432
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "swqF4tPRbtJsXJji",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e1",
+              "leftValue": "={{$json.output}}",
+              "rightValue": "[ESCALATED]",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "fe9b5cbf-7423-46f1-9e9a-ea05167bdb16",
+      "name": "Escalated?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1840,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0",
+          "mode": "list",
+          "cachedResultName": "restaurants",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 243259036,
+          "mode": "list",
+          "cachedResultName": "orders",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1yX_CoDhayCWvz8RChnDO4CXVt6bpG_AAmY9B-PVuzN0/edit#gid=243259036"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "order_id": "={{ $fromAI(\"order_id\") }}",
+            "status": "=placed"
+          },
+          "matchingColumns": [
+            "order_id"
+          ],
+          "schema": [
+            {
+              "id": "order_id",
+              "displayName": "order_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "customer_id",
+              "displayName": "customer_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "restaurant_id",
+              "displayName": "restaurant_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "order_time",
+              "displayName": "order_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "estimated_delivery",
+              "displayName": "estimated_delivery",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "delivery_address",
+              "displayName": "delivery_address",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "sessionId",
+              "displayName": "sessionId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "chatInput",
+              "displayName": "chatInput",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "toolCallId",
+              "displayName": "toolCallId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        1632,
+        224
+      ],
+      "id": "44e54adc-9e7f-4ae8-b9b9-0e097faa8d35",
+      "name": "orders1",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "swqF4tPRbtJsXJji",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "formTitle": "\"QuickBite Admin Approval\"",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Order ID",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Decision",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "approved"
+                  },
+                  {
+                    "option": "rejected"
+                  }
+                ]
+              },
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        432
+      ],
+      "id": "995fa043-0a74-41b0-ac08-96faf08542c1",
+      "name": "On form submission",
+      "webhookId": "c393ea3a-ecf7-4cf7-9348-b66ed6daf7e4"
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "Approval Recorded",
+        "completionMessage": "==Recorded: order {{ $('Parse Admin Command').item.json.target_order_id }} marked as {{ $('Parse Admin Command').item.json.action }}. The customer can check back with the bot using their order ID to see the update.",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        896,
+        432
+      ],
+      "id": "fac63933-0dc8-406d-a808-ab2561cb286a",
+      "name": "Form",
+      "webhookId": "29cd8048-b0be-409e-8c3e-5fa74b9579b9"
+    },
+    {
+      "parameters": {
+        "sendTo": "magnanikumkum07@gmail.com",
+        "subject": "QuickBite Support Escalation",
+        "emailType": "text",
+        "message": "=A customer conversation requires human assistance.  Customer Message: {{ $json.chatInput}}  AI Response: {{ $json.output }}  Reason: The AI determined that this issue could not be resolved automatically and requires manual support.  Time: {{ $now }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2064,
+        16
+      ],
+      "id": "49a2ddc1-dacc-4f52-a5f6-cdf87cf1e355",
+      "name": "Send a message",
+      "webhookId": "e27a9368-7f12-4e33-a728-c1439f670a50",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "DDeR1KQYZB9hPvcg",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "message": "Your request has been escalated to our support team. We'll get back to you shortly.",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chat",
+      "typeVersion": 1.3,
+      "position": [
+        2288,
+        16
+      ],
+      "id": "473c7320-e51e-405d-b3b5-347489ed2f43",
+      "name": "Chat",
+      "webhookId": "fb9f6f02-7247-4dba-b8c0-1bbc82298e64"
+    },
+    {
+      "parameters": {
+        "message": "={{ $json.output }}",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chat",
+      "typeVersion": 1.3,
+      "position": [
+        2064,
+        208
+      ],
+      "id": "a2ed684a-daf6-4f25-80ad-630e0dc97862",
+      "name": "Chat1",
+      "webhookId": "9fc37a1f-8052-454e-98c6-bc1667035deb"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "restaurants": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "menuitems": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "customers": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ordersitems": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "orders": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "payments": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "refunds": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "complaints": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "escalations": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Escalated?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Admin Command": {
+      "main": [
+        [
+          {
+            "node": "Update Escalation Status1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup Updated Row": {
+      "main": [
+        [
+          {
+            "node": "Form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Escalation Status1": {
+      "main": [
+        [
+          {
+            "node": "Lookup Updated Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escalated?": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chat1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "orders1": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "Parse Admin Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a message": {
+      "main": [
+        [
+          {
+            "node": "Chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "571fa7dc-c739-44c3-8edd-1d4afe2058ca",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9bf046d2d077541f88fd2da5cc8ee54653bf5767a81a06ce2a6c1c49feb5d302"
+  },
+  "nodeGroups": [],
+  "id": "6o99GNxySMQ16A96",
+  "tags": []
+}
